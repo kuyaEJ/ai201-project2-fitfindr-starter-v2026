@@ -150,3 +150,59 @@ The dataset has a good pattern where some clauses can be separated on common phr
      A number you missed stays where it is, gets diagnosed, and gets a fix
      attempted. That's where the points are.
      ───────────────────────────────────────────────────────────────────────── -->
+
+# Unit 9 — HTTP and MCP audit logging
+
+These are additional criteria for the Unit 9 extension. They leave the Unit 3
+and Unit 4 criteria above intact.
+
+## 1. Health requests leave a complete HTTP record
+
+For three `GET /health` requests to the local server, `audit.jsonl` contains
+one `http_request` entry per request with a timestamp, method, path, input,
+output, status code, and non-negative duration (3/3).
+
+**Why this target:** `/health` is deterministic and does not call the model.
+Missing a record here means a request can disappear without evidence.
+
+## 2. Empty MCP searches are recorded and stop
+
+For three impossible `/ask` queries, the agent returns a non-empty error
+after `search_listings`; each response is HTTP 200 and has both an HTTP
+request record and a `search_listings` record reporting zero results (3/3).
+
+**Why this target:** `search_listings` crosses the MCP process boundary. If
+the empty result is not recorded or the agent continues, it can hide a broken
+branch and waste model calls.
+
+## 3. Invoked fit tools leave structured tool records
+
+For each of `search_listings`, `suggest_outfit`, and `create_fit_card`, three
+successful calls through `audit.call_tool` append a `tool_call` entry with its
+tool name, input, output summary, status, timestamp, and non-negative
+duration (3/3 per tool).
+
+**Why this target:** Search is the only MCP-backed tool; the other two call
+the model. A named record for each stage makes it possible to distinguish
+search failure from generation failure without logging full user data.
+
+## 4. A failed tool is recorded and re-raised
+
+For three `audit.call_tool` invocations whose function raises
+`RuntimeError("audit failure-path check")`, the JSONL entry has status
+`error`, contains the exception text and a non-negative duration, and the
+same exception reaches the caller (3/3).
+
+**Why this target:** If failures are swallowed, the HTTP route can look
+successful while the agent did no work; if no event is appended, the failed
+stage cannot be identified.
+
+## 5. Repeated MCP searches remain observable
+
+Across ten local MCP `search_listings` calls, all ten complete and append
+records with timestamp, input, result summary, status, and duration (10/10).
+The mean recorded duration is reported in the README rather than estimated.
+
+**Why this target:** Ten repetitions give a useful local cost measurement.
+The search result controls whether the model tools run, so every invocation
+needs a trace.
