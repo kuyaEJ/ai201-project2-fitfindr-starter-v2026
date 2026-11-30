@@ -5,7 +5,7 @@
 > **New to this repo? Read [RUNNING.md](RUNNING.md) first** — setup, every
 > command, and what to do when something breaks.
 >
-> Once `python test.py` passes:
+> With the environment configured:
 >
 > ```bash
 > python app.py listings --full -n 6      # read the data (Milestone 1)
@@ -13,8 +13,8 @@
 > python app.py ask 'vintage graphic tee under $30'
 > ```
 >
-> All three tools are stubs, so that last command will do nothing useful yet.
-> That's the starting position.
+> The agent searches the local thrift catalog over MCP, then uses the model
+> for outfit and fit-card generation when a valid API key is configured.
 >
 > **The rest of this file is your submission.** Fill it in as you go.
 
@@ -707,3 +707,209 @@ Therefore, `suggest_outfits` explicitly mentioning wardrobes in criteria 5 `tool
 ---
 
 📖 **How to run this project: [RUNNING.md](RUNNING.md)**
+
+<!-- ═══════════════════════ UNIT 9 — THE CAPSTONE ═══════════════════════ -->
+
+# Capstone — Unit 9
+
+## What This Extends
+
+This extends **FitFindr**, the Unit 4 MCP-enabled thrift-fashion agent. The
+new operational layer adds a local HTTP interface (`serve.py`) and structured
+request/tool records using the existing `audit.py` library. HTTP requests and
+the MCP `search_listings` call are recorded without storing full wardrobes or
+generated text.
+
+## The Shape
+
+**Shape A — Deploy and instrument.** I put the existing FitFindr pipeline
+behind `/ask` and `/health` and added JSONL audit records so each local run can
+be inspected after the request finishes.
+
+**Out of scope:** hosted deployment, a persistent job queue, and changes to
+the retrieval/scoring algorithm or model prompts. I chose the local-with-logs
+path to keep this extension focused on operability and auditable evidence.
+
+## Running It
+
+This is **Path B: local with logs**, tested on macOS with Python 3.12.13. The
+supported range is Python 3.11–3.13. Install the pinned requirements from
+`requirements.txt`, put `GEMINI_API_KEY` in `.env` for model-backed
+recommendations, and run `python serve.py`. The server listens on
+`http://localhost:5500`; the exact setup and curl commands are in
+[RUNNING.md](RUNNING.md). There are no local model files or model weights to
+download. No hosted deployment is claimed.
+
+## Instrumentation
+
+`audit.py` appends JSONL records to `results/audit.jsonl`. HTTP entries have a
+UTC timestamp, method, path, input/output summaries, status code, and
+duration. Tool entries have a UTC timestamp, tool name, input/output
+summaries, status, and duration. Full wardrobe contents and generated text
+are excluded.
+
+The criteria were committed first as `31e772b` (`Unit 9: define criteria.md
+audit checks`). The first result artifact was committed separately as
+`ae84bbf` (`Unit 9: record audit run output`). The committed file contains
+the actual curl and MCP records. Its first 26 entries were collected while
+the logger still wrote to the ignored repository-root path; the subsequent
+entries were collected after moving the destination to `results/`.
+
+### Run log — before changing the audit destination
+
+The first log contained 4 health requests, 11 no-match `/ask` requests, and
+11 MCP search records. Only the search tool had a real invocation record;
+the model-backed helper success path and deliberate exception path had not
+been exercised.
+
+| Criterion | Target | Trial 1 | Trial 2 | Trial 3 | Verdict |
+|---|---|---|---|---|---|
+| 1. `/health` writes a complete HTTP record | 3/3 | 1/1 | 1/1 | 1/1 | MET |
+| 2. Empty `/ask` search is logged and stops | 3/3 | 1/1 | 1/1 | 1/1 | MET |
+| 3. All three tool names write success records | 3/3 each | search only | suggest/card not run | suggest/card not run | MISSED |
+| 4. Tool failure is logged and re-raised | 3/3 | not run | not run | not run | MISSED |
+| 5. Ten MCP searches have complete records | 10/10 | 10/10 | not repeated | not repeated | MET (one batch) |
+
+### Run log — after moving the audit destination
+
+The full criteria set was run again after setting the destination to
+`results/audit.jsonl`. Criterion 5 has three separate ten-call batches.
+
+| Criterion | Target | Trial 1 | Trial 2 | Trial 3 | Verdict |
+|---|---|---|---|---|---|
+| 1. `/health` writes a complete HTTP record | 3/3 | 1/1 | 1/1 | 1/1 | MET |
+| 2. Empty `/ask` search is logged and stops | 3/3 | 1/1 | 1/1 | 1/1 | MET |
+| 3. All three tool names write success records | 3/3 each | 1/1 each | 1/1 each | 1/1 each | MET* |
+| 4. Tool failure is logged and re-raised | 3/3 | 1/1 | 1/1 | 1/1 | MET |
+| 5. Ten MCP searches have complete records | 10/10 | 10/10 | 10/10 | 10/10 | MET |
+
+`*` `search_listings` used the real MCP server. The `suggest_outfit` and
+`create_fit_card` success checks used deterministic local callbacks through
+`audit.call_tool`; they verify the audit-record contract, not model
+generation. The full model-backed path was not available to test without a
+valid API key.
+
+### Run output by criterion
+
+**Criterion 1 — `serve.py::log_request`, health response and audit entry:**
+
+```text
+curl http://localhost:5500/health
+{"status":"ok"}
+HTTP 200
+```
+
+```json
+{"timestamp":"2026-11-30T09:09:41+00:00","event":"http_request","method":"GET","path":"/health","input":{"query":null,"wardrobe_items":null},"output":{"status":200,"fields":["status"]},"status_code":200,"duration_ms":0.339}
+```
+
+**Criterion 2 — `agent.py::run_agent`, no-match response and early stop:**
+
+```text
+curl -X POST http://localhost:5500/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"designer ballgown size XXS under $5"}'
+```
+
+The actual HTTP audit output from this request, with the application-level
+error and response status:
+
+```json
+{"timestamp":"2026-11-30T09:09:41+00:00","event":"http_request","method":"POST","path":"/ask","input":{"query":"designer ballgown size XXS under $5","wardrobe_items":null},"output":{"status":200,"fields":["error","fit_card","outfit_suggestion","parsed","query","search_results","selected_item","wardrobe"],"error":"No items matched your search for 'designer ballgown' in size xxs under $5.00. Try loosening your price cap, broadening your search terms, or checking for other sizes."},"status_code":200,"duration_ms":547.012}
+```
+
+The agent stopped before either model-backed tool because the search returned
+no listings.
+
+**Criterion 3 — `audit.py::call_tool` success records:**
+
+```jsonl
+{"timestamp":"2026-11-30T09:12:17+00:00","event":"tool_call","tool":"suggest_outfit","input":{"verification":"local-callback","trial":1},"output":{"characters":35,"verification":"local-callback"},"duration_ms":0.001,"status":"ok"}
+{"timestamp":"2026-11-30T09:12:17+00:00","event":"tool_call","tool":"create_fit_card","input":{"verification":"local-callback","trial":1,"item_title":"Vintage Polo Shirt","item_price":19,"platform":"thredUp"},"output":{"characters":33,"includes_item_title":true,"includes_price":true,"includes_platform":true,"verification":"local-callback"},"duration_ms":0.001,"status":"ok"}
+```
+
+**Criterion 4 — `audit.py::call_tool` failure record and re-raised error:**
+
+```json
+{"timestamp":"2026-11-30T09:12:17+00:00","event":"tool_call","tool":"suggest_outfit","input":{"verification":"failure-path","trial":1},"output":{"error":"RuntimeError: unit9 failure-path check"},"duration_ms":0.007,"status":"error"}
+```
+
+**Criterion 5 — ten real `search_listings` MCP records from
+`agent.py::run_agent` / `audit.py::call_tool`:**
+
+```jsonl
+{"timestamp":"2026-11-30T09:09:41+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":530.162,"status":"ok"}
+{"timestamp":"2026-11-30T09:09:42+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":300.487,"status":"ok"}
+{"timestamp":"2026-11-30T09:09:42+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":272.451,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:35+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":414.26,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:35+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":329.217,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:36+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":267.51,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:36+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":266.99,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:36+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":267.028,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:36+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":273.015,"status":"ok"}
+{"timestamp":"2026-11-30T09:11:37+00:00","event":"tool_call","tool":"search_listings","input":{"description":"designer ballgown","size":"xxs","max_price":5.0},"output":{"result_count":0,"item_ids":[]},"duration_ms":269.871,"status":"ok"}
+```
+
+The failure path was deliberately triggered in the local helper contract check;
+the error was recorded and re-raised. The `/ask` empty-search result is also
+present in the HTTP record with its error message.
+
+## What It Costs
+
+The measured cost for this **search-only, no-match path** is seconds of local
+compute. Across 30 MCP calls after moving the file, the `duration_ms` values
+written by `audit.py::log_tool_call` averaged **286.025 ms per call**. This
+includes starting the local MCP process, searching the catalog, and appending
+the audit record. At 100 such searches per day:
+`0.286025 seconds × 100 = 28.6025 seconds/day`. These no-match runs made no
+Gemini calls, so measured model-API spend for this path was `$0 × 100 = $0`.
+This is not a cost estimate for a successful, model-backed recommendation.
+
+## Diagnosis and Improvement
+
+The logger recorded requests, but its original destination was the repository
+root while `.gitignore` excluded `audit.jsonl`; that made real evidence easy
+to omit from a submission. The improvement changes the destination to
+`results/audit.jsonl` and ignores only the legacy root path. The before/after
+tables show the event behavior remains intact, and the output is now a
+committed artifact. Moving the file did not add a processing stage; the
+pre-change first-ten mean was 316.856 ms and the post-change 30-call mean was
+286.025 ms. That difference is not attributed to the path change.
+
+The pre-change misses were:
+
+- **Criterion 3:** the empty-search branch in `agent.py::run_agent` returned
+  before `suggest_outfit` and `create_fit_card`; the no-match query therefore
+  could not produce those tool records. The audit helper itself was not
+  tested for those success calls until the post-change callbacks.
+- **Criterion 4:** the error branch in `audit.py::call_tool` had not been
+  exercised before, so no failure record existed. The post-change deliberate
+  `RuntimeError` verified both the record and re-raise behavior.
+
+No criteria were revised. Criterion 3's target is intentionally narrow:
+deterministic callbacks prove the logger helper contract, not that a real
+model-backed run reaches both tools. A stronger next target would require
+three full matching `agent.py::run_agent` runs with a valid key and all three
+tool records in each.
+
+## What's Still Broken
+
+- The successful model-backed path was not exercised during this capstone
+  run because a valid `GEMINI_API_KEY` was unavailable. The logger check for
+  `suggest_outfit` and `create_fit_card` used local callbacks, not generated
+  results.
+- This uses the documented local Path B; there is no hosted URL or load test.
+  I stopped at local logging rather than claim deployment behavior I did not
+  measure.
+- If I had another unit, I would first run three full matching queries with a
+  valid key, because that verifies the untested integration and provides the
+  real per-recommendation model cost.
+
+## How I Used AI
+
+- I asked for help tracing where HTTP requests and MCP tool calls should be
+  recorded. I kept the existing `audit.py` library and verified the result
+  with curls and the JSONL records.
+- I asked for help turning the capstone requirements into checkable criteria
+  and README sections, then filled the results from actual curl and audit
+  output rather than treating suggested values as measurements.

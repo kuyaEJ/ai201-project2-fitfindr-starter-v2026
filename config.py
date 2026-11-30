@@ -93,5 +93,5 @@ CACHE_DIR = ROOT / ".cache"
 
 DATA_DIR = ROOT / "data"
 RESULTS_DIR = ROOT / "results"
-LOG_DIR = ROOT
-AUDIT_LOG = ROOT / "audit.jsonl"
+LOG_DIR = RESULTS_DIR
+AUDIT_LOG = RESULTS_DIR / "audit.jsonl"

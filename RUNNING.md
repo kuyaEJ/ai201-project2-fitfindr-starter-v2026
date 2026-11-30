@@ -62,9 +62,8 @@ python app.py ask 'vintage graphic tee under $30'
 > and substitutes nothing. You get results with no price ceiling and no error
 > saying so. Single quotes are literal in PowerShell, bash and zsh alike.
 
-That last one runs the loop. All three tools are stubs, so it will tell you the
-loop isn't built yet. **That's the correct starting position** — it runs, and it
-does nothing.
+That last one runs the FitFindr loop. A valid `GEMINI_API_KEY` is required for
+the model-backed outfit and fit-card tools.
 
 ---
 
@@ -149,11 +148,42 @@ gunicorn serve:app
 | `gunicorn serve:app`, exactly | Not `-k gevent`, not `-k eventlet`, not wrapped for uvicorn. `mcp_client.call_tool` uses `asyncio.run()`, which won't start inside a running event loop, so an async worker breaks **every** MCP call — and only once you've deployed it |
 | The first request is slow | The free tier puts your app to sleep after about fifteen minutes of nothing. The next request wakes it up and waits for it — around a minute. Not a bug, and worth knowing before you demo it |
 
-Each HTTP request is recorded by `audit.py` in the repository-root
-`audit.jsonl`. The agent also records each invoked fit tool, including
+Each HTTP request is recorded by `audit.py` in `results/audit.jsonl`. The
+agent also records each invoked fit tool, including
 `search_listings` over MCP, with a timestamp, status, duration, and concise
 input/output details. Full wardrobe and generated text are not written.
-Use `tail -f audit.jsonl` to watch records arrive.
+Use `tail -f results/audit.jsonl` to watch records arrive.
+
+### Capstone local environment
+
+The local run was tested on macOS with Python 3.12.13. The supported range is
+Python 3.11–3.13; Python 3.14 is not supported by the pinned dependencies.
+From the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+# Add GEMINI_API_KEY to .env for model-backed recommendations.
+python serve.py
+```
+
+In a second terminal:
+
+```bash
+curl http://localhost:5500/health
+curl -X POST http://localhost:5500/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"designer ballgown size XXS under $5"}'
+```
+
+Dependencies are the pinned ranges in `requirements.txt`: `python-dotenv`,
+`google-genai`, `mcp`, `flask`, and `gunicorn`. There are no local model files
+or model weights to download; outfit and fit-card generation use the Gemini
+API and require `GEMINI_API_KEY`. The health route and no-match path do not
+need a model key. The server listens on port 5500 by default; set `PORT` only
+when the environment requires another port.
 
 ---
 
@@ -162,18 +192,18 @@ Use `tail -f audit.jsonl` to watch records arrive.
 | File | What it does |
 |---|---|
 | `config.py` | Every setting worth changing — **TEMPERATURE and the cache are at the top** |
-| `tools.py` | Your three tools. **Stubs — you build these** |
-| `agent.py` | The planning loop and the session. **Stub — you build this** |
+| `tools.py` | Listing search, outfit suggestion, and fit-card tools |
+| `agent.py` | Planning loop, session state, and audit-wrapped tool calls |
 | `generate.py` | The only thing that calls out to a service. Handles pacing and quota |
 | `trace.py` | The trace helper, and the loop's stop condition |
 | `app.py` | The command line |
 | `serve.py` | The same agent over HTTP, for deploying — **unit 9** |
 | `audit.py` | Append-only JSONL records for HTTP requests and fit-tool calls |
-| `mcp_server.py` | Your MCP server — **unit 4, you register the tool** |
-| `mcp_client.py` | Calling an MCP tool from your agent. Given to you |
+| `mcp_server.py` | MCP server exposing `search_listings` |
+| `mcp_client.py` | Calling the MCP search tool from the agent |
 | `scenarios.py` | What your test runs. **You fill this in** |
 | `run_eval.py` | Runs the scenarios repeatedly and writes the run log |
-| `criteria.md` | Your five acceptance criteria. **You fill this in** |
+| `criteria.md` | Unit 3/4 criteria and five additional Unit 9 audit criteria |
 | `data/` | 40 listings and the wardrobe schema |
 | `utils/data_loader.py` | Loading the data. Use this rather than reading the files yourself |
 | `results/` | Run logs. **Commit these** — they're your evidence |
