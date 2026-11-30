@@ -128,30 +128,46 @@ running, so before you can deploy this you need something that stays up.
 On your machine:
 
 ```bash
+python --version   # use Python 3.11, 3.12, or 3.13
+python -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 python serve.py
-curl -X POST http://localhost:5000/ask \
+curl -X POST http://localhost:5500/ask \
   -H 'Content-Type: application/json' \
   -d '{"query": "vintage graphic tee under $30"}'
 ```
 
-On a host, the start command is:
+The local server listens on port 5500 by default; set `PORT` to override it.
+`GET http://localhost:5500/health` checks that the process is awake. The
+`/ask` route calls the existing Gemini-backed agent, so it needs `GEMINI_API_KEY`
+in a local `.env` file (create it from `.env.example`) or the host environment.
+There are no model-weight files to download. The `google-genai` package is the
+model client; `flask` serves the HTTP routes and `gunicorn` runs the host
+process. The first request can take longer while the model responds.
+
+On a host, install `requirements.txt`, configure `GEMINI_API_KEY`, and use:
 
 ```bash
 gunicorn serve:app
 ```
 
+The host must supply its listening port through `PORT`; Gunicorn reads it
+automatically. Use its assigned HTTPS URL for `/health` and `POST /ask`.
+
 | Thing | What it means |
 |---|---|
-| `PORT` | The host tells your app which port to listen on by setting this. Both `serve.py` and `gunicorn` read it, and `serve.py` falls back to `5000` on your machine. Don't hard-code a port |
+| `PORT` | The host tells your app which port to listen on by setting this. `serve.py` falls back to `5500` on your machine. Don't hard-code a port |
 | `POST /ask` | `{"query": "...", "wardrobe": {...}}` — wardrobe optional. Returns the session dict, `error` and all |
 | `GET /health` | Says `ok` if the app is awake |
 | It answers one request at a time | On purpose. A second request waits for the first to finish, and prints `[serve] another request is still running` while it waits. An MCP tool call starts a whole second Python process, and the free tier's 512 MB has no room for two of those at once — and `generate.py`'s rate-limit counting assumes one caller. The reasoning is written out in `serve.py` |
 | `gunicorn serve:app`, exactly | Not `-k gevent`, not `-k eventlet`, not wrapped for uvicorn. `mcp_client.call_tool` uses `asyncio.run()`, which won't start inside a running event loop, so an async worker breaks **every** MCP call — and only once you've deployed it |
 | The first request is slow | The free tier puts your app to sleep after about fifteen minutes of nothing. The next request wakes it up and waits for it — around a minute. Not a bug, and worth knowing before you demo it |
 
-`serve.py` ships with **no logging and no timing in it**, on purpose. You add
-that yourself in the follow-along, before you deploy — instrumenting first is
-the point of the session.
+Each request writes a JSON log line to stderr. It includes a UTC timestamp,
+HTTP method and path, a query/wardrobe-size input summary, response status and
+error (when present), and elapsed milliseconds. It intentionally does not log
+the full wardrobe or model response.
 
 ---
 
