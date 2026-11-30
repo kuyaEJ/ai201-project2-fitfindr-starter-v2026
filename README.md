@@ -357,3 +357,131 @@ full. -->
 ---
 
 📖 **How to run this project: [RUNNING.md](RUNNING.md)**
+
+<!-- ═══════════════════════ UNIT 9 — CAPSTONE ═══════════════════════ -->
+
+## What This Extends
+
+This extends the existing **FitFindr clothing-search and outfit-recommendation
+agent** built in the earlier units. The new work is an HTTP adapter in
+`serve.py`: `GET /health` for host health checks and `POST /ask` to run the
+same `agent.py::run_agent` used by the CLI. It also adds structured per-request
+logging and a repeatable service check in `test_unit9.py`. The search tools,
+agent loop, dataset, and model provider are not replaced.
+
+## The Shape
+
+This is **Shape A: one synchronous Flask service around the existing agent**.
+The adapter passes a validated query to the existing agent and serializes its
+session as JSON. The service handles one agent request at a time because MCP
+tool calls use `asyncio.run()` and the model client has process-wide pacing
+state.
+
+**Out of scope:** a new frontend, user accounts/authentication, a distributed
+queue or concurrent agent workers, a new model provider, and an external
+deployment. These would add infrastructure beyond the single-user capstone;
+the runnable local service is the deliverable here.
+
+## Running It
+
+Use Python **3.11, 3.12, or 3.13**. From the repository root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+cp .env.example .env                   # set GEMINI_API_KEY for /ask
+python serve.py
+```
+
+In another terminal, `GET http://localhost:5500/health` checks the process.
+`POST /ask` accepts JSON such as `{"query":"vintage graphic tee under $30"}`.
+The host can choose its port through `PORT`; its command is `gunicorn serve:app`.
+The dependency list is in [requirements.txt](requirements.txt); there are no
+downloaded model files or weights. Full setup and Windows commands are in
+[RUNNING.md](RUNNING.md). The checked-in local run record comes from
+`.venv/bin/python test_unit9.py`; its agent success/failure cases are stubbed
+so they run without an API key. No external hosting URL is claimed.
+
+## Instrumentation
+
+`serve.py::log_request` emits one JSON line per HTTP response to stderr. Each
+line has a UTC timestamp, method, path, input summary, output status/fields,
+and measured `duration_ms`; error responses include the error text. Full
+wardrobes and model responses are not logged. The committed
+[Unit 9 run record](results/unit9-run.md) includes the three trials per
+criterion and 15 actual structured lines. `test_unit9.py` checks the health,
+invalid-input, successful-forwarding, logging, and logged-error paths.
+
+## What It Costs
+
+The test-client run measures adapter duration with `time.perf_counter()` in
+`serve.py::log_request`, from Flask request entry to response construction.
+Its three no-model health trials measured 0.027, 0.024, and 0.026 ms
+(0.026 ms mean); 100 such checks/day correspond to 2.6 ms of measured handler
+time. Those requests make **zero model API calls**, so measured model charge
+is $0.00: **100 health checks/day × $0.00 = $0.00/day**.
+This is not the price of 100 recommendation requests. I had no valid
+`GEMINI_API_KEY` during these checks, so a real `/ask` recommendation, billed
+tokens, and deployed-host cost were not measured; I won't infer them from test
+doubles.
+
+## How I Used AI
+
+For this unit, I asked an AI assistant to check the HTTP extension against the
+capstone rubric. It pointed out that the existing server had no timing or
+structured request log, and that its startup docs disagreed with the edited
+default port. I added JSON request logging, aligned the local run instructions,
+and used a model-free test client so error paths could be repeated without
+inventing model output. I reviewed the changes and recorded that the mocked
+trials do not establish live Gemini behavior or a deployed URL.
+
+## Run Log — Before
+
+The criteria were committed in `336eee8` before this run record. The previous
+`serve.py` explicitly had no structured logging or timing; I did not claim a
+baseline run for the newly written criteria. The model was not configured, so
+no pre-change Gemini trials were possible. This is a limitation of the
+comparison, not a result presented as measured evidence.
+
+## Run Log — After
+
+The complete criteria set was exercised three times each using
+`.venv/bin/python test_unit9.py`. Verdicts and literal responses/log output are
+in [results/unit9-run.md](results/unit9-run.md), produced by
+`test_unit9.py::main`. These are HTTP adapter trials with the agent stubbed on
+the success and failure cases, not end-to-end model trials.
+
+## Verdicts and Diagnoses
+
+All five criteria met their stated 3/3 targets in the model-free HTTP checks.
+There were no misses to diagnose in these runs. The most permissive target is
+the 3/3 successful-forwarding check: a stub proves adapter behavior, not
+recommendation quality. With a configured model and time for a genuine
+end-to-end evaluation, I would tighten that to 4/5 successful completed
+recommendations and assess the model output separately.
+
+## The Improvement
+
+**Change:** Added JSON access logs with duration and response outcome, and
+rejected non-string/blank query values with HTTP 400.
+
+**Diagnosis:** Before this change, the HTTP adapter had no request timing or
+structured outcome record, so a failed host request could not be distinguished
+from an absent request in the logs. The run record confirms the new error path
+returns HTTP 500 and logs the exception. The after-run passes all five
+criteria; a comparable measured before-run was not captured, so I cannot claim
+a quantified latency or reliability improvement. Logging adds a small local
+serialization cost visible in the measured request duration; model latency is
+not represented by these checks.
+
+## What's Still Broken
+
+The local run does not exercise Gemini, real MCP subprocess failures under a
+host, or sustained concurrent traffic. I would run the full recommendation
+scenarios with a private API key and compare real model output next. I stopped
+before doing that because this environment has no configured API key and no
+external hosting credentials. I also did not deploy, so there is no public URL.
+**First with more time:** run a small, logged end-to-end set against Gemini;
+that would validate both the existing agent and real request cost before
+spending time on deployment or load testing.
