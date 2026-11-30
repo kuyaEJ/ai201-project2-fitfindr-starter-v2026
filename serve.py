@@ -27,26 +27,72 @@ web server has to be. The reason is worth reading before you deploy: see the
 note above `_one_at_a_time` below — it also decides which gunicorn worker you
 can use.
 
-⚠️ There is deliberately NO logging, NO timing and NO request counting in this
-file. That is unit 9's follow-along: you instrument this yourself, first, and
-then deploy it. A structured log you were handed teaches you nothing about
-what belongs in one — and the timing field is the one everybody skips.
+Each HTTP response writes one JSON log entry to stderr with the request,
+response outcome, UTC timestamp, and elapsed time. The request payload is
+summarized rather than logging the wardrobe or full agent response.
 """
 
+import json
+import logging
 import os
 import sys
 import threading
+import time
+from datetime import datetime, timezone
 
 # config first, and before anything that talks to the model: it loads your .env
 # and fixes the Windows console encoding for every module that imports it.
 import config  # noqa: F401
 
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
 
 from agent import run_agent
 from utils.data_loader import get_example_wardrobe
 
 app = Flask(__name__)
+app.logger.setLevel(logging.INFO)
+for handler in app.logger.handlers:
+    handler.setFormatter(logging.Formatter("%(message)s"))
+
+
+@app.before_request
+def start_request_timer():
+    g.request_started = time.perf_counter()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    wardrobe = payload.get("wardrobe")
+    g.request_input = {
+        "query": payload.get("query"),
+        "wardrobe_items": len(wardrobe.get("items", []))
+        if isinstance(wardrobe, dict) and isinstance(wardrobe.get("items"), list)
+        else None,
+    }
+
+
+@app.after_request
+def log_request(response):
+    body = response.get_json(silent=True)
+    output = {"status": response.status_code}
+    if isinstance(body, dict):
+        output["fields"] = sorted(body)
+        if body.get("error"):
+            output["error"] = body["error"]
+
+    entry = {
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "method": request.method,
+        "path": request.path,
+        "input": getattr(g, "request_input", {}),
+        "output": output,
+        "duration_ms": round((time.perf_counter() - g.request_started) * 1000, 3),
+    }
+    app.logger.log(
+        logging.ERROR if response.status_code >= 500 else logging.INFO,
+        "%s",
+        json.dumps(entry, ensure_ascii=False, separators=(",", ":")),
+    )
+    return response
 
 
 # ── one request at a time ─────────────────────────────────────────────────────
@@ -108,11 +154,14 @@ def ask():
     Out:  the session dict from run_agent(), as JSON.
     """
     payload = request.get_json(silent=True) or {}
-    query = (payload.get("query") or "").strip()
-    if not query:
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+    query_value = payload.get("query")
+    if not isinstance(query_value, str) or not query_value.strip():
         # 400 rather than a stack trace: the caller can act on this one.
         return jsonify({"error": "Send JSON with a 'query' field, e.g. "
                                  '{"query": "vintage graphic tee under $30"}'}), 400
+    query = query_value.strip()
 
     wardrobe = payload.get("wardrobe")
     if not isinstance(wardrobe, dict):
@@ -157,7 +206,7 @@ if __name__ == "__main__":
     # listen on through PORT, and it reaches your process from outside the
     # container — bind 127.0.0.1 and nothing but the container itself can
     # connect, which looks exactly like a broken app from the browser.
-    port = int(os.getenv("PORT", "5000"))
+    port = int(os.getenv("PORT", "5500"))
 
     # Never on by default. Flask's debugger executes code typed into a browser,
     # and a deployed app with it on is a stranger's shell. Set AI201_DEBUG=1 in
