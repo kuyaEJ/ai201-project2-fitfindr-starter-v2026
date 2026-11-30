@@ -402,6 +402,11 @@ downloaded model files or weights. Full setup and Windows commands are in
 [RUNNING.md](RUNNING.md). The checked-in local run record comes from
 `.venv/bin/python test_unit9.py`; its agent success/failure cases are stubbed
 so they run without an API key. No external hosting URL is claimed.
+The live `curl` smoke record is [results/unit9-server-smoke.md](results/unit9-server-smoke.md).
+The server returned a session JSON response with HTTP 200; it selected `lst_002`
+but reported the missing/rejected model credential in `session["error"]`.
+Thus the curl and HTTP adapter work, but a successful model-generated outfit
+still requires a valid `GEMINI_API_KEY`.
 
 ## Instrumentation
 
@@ -450,7 +455,9 @@ The complete criteria set was exercised three times each using
 `.venv/bin/python test_unit9.py`. Verdicts and literal responses/log output are
 in [results/unit9-run.md](results/unit9-run.md), produced by
 `test_unit9.py::main`. These are HTTP adapter trials with the agent stubbed on
-the success and failure cases, not end-to-end model trials.
+the success and failure cases, not end-to-end model trials. The actual
+server-process curl responses and their request logs are also preserved in
+[results/unit9-server-smoke.md](results/unit9-server-smoke.md).
 
 ## Verdicts and Diagnoses
 
