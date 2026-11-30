@@ -58,9 +58,7 @@ works with a direct call, and **a documented failure earns the point in full.**
 """
 
 from mcp.server.fastmcp import FastMCP
-
 from tools import search_listings as _search_listings_impl  # noqa: F401 — you'll use this below
-
 # log_level="WARNING" keeps the server from printing an INFO line for every
 # request. Without it your terminal fills with "Processing request of type
 # CallToolRequest" and the output you actually care about scrolls away.
@@ -68,21 +66,45 @@ mcp = FastMCP("fitfindr", log_level="WARNING")
 
 
 # ── TODO: uncomment and fill this in ──────────────────────────────────────────
-#
-# @mcp.tool()
-# def search_listings(
-#     description: str,
-#     size: str | None = None,
-#     max_price: float | None = None,
-# ) -> list[dict]:
-#     """
-#     <-- YOUR DESCRIPTION GOES HERE.
-#
-#         One or two sentences. What does this tool do, what does it need, and
-#         what does it give back when it finds nothing? Written for a reader
-#         who cannot see the code.
-#     """
-#     return _search_listings_impl(description, size, max_price)
+
+@mcp.tool()
+def search_listings(
+    description: str,
+    size: str | None = None,
+    max_price: float | None = None,
+) -> list[dict]:
+    """
+    Searches listings and returns matches
+        Searches a fixed catalog of 40 second-hand clothing listings.
+
+        `description` is a free text matched against keywords against each 
+        every listing's title, description, category, brand, style tags, 
+        and colors; a listing must return at least one keyword to be 
+        returned. 
+        `size` is optional and matched as a while size token, so
+        "M" matches a listing sized "M", "S/M", "M/L"; listings sized 
+        "One Size" match any request. 
+        `max_price` is optional, in dollars,
+        and inclusive.
+
+        Returns a list of dicts, best keyword match and cheaper first among
+        equal matches.
+        Each dict has id, title, description, category, style tags, size, 
+        condition, price, colors, brand (often null), platform.
+
+        **Returns an empty list when nothing matches. It does not return null
+        and it does not raise - an empty list is the normal way this tool
+        says "no"**
+    """
+    try:
+        if description == "..." or description is None or description == "": print("Cannot search for empty listing. Try entering an item you want to try in an outfit or look to buy."); raise ValueError("The description cannot be empty. Try broadening your search query. ");
+        return _search_listings_impl(description, size, max_price)
+    except KeyError as e:
+        print(e)
+    except Exception as e:
+        print(f"Error: An unexpected failure has occured ({type(e).__name__}). What to try: Check your query search, parsing function, api key, or logic.")
+        return []
+    return _search_listings_impl(description, size, max_price)
 #
 # ──────────────────────────────────────────────────────────────────────────────
 #

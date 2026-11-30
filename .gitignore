@@ -15,6 +15,9 @@ env/
 # Cached model responses
 .cache/
 
+# Request and tool audit records may contain user queries.
+audit.jsonl
+
 # OS noise
 .DS_Store
 Thumbs.db

@@ -68,7 +68,7 @@ This project allows user to inquire on clothes from a set of item listings of di
 
 - **What it does:** When given a thrifted item and the user's wardrobe, suggest one or two outfits.
 - **Inputs:** A `new_item` a listing dict - the item the user is considering, `wardrobe` a wardrobe dict with an `items` key holding the list of items. **It may be empty** . The `new_item` has fields each with an `id` (str), `name` (str), `category` (str), `colors` (list(str)), `style_tags` (list(str)), and `notes` (str or null). The `wardrobe` has these same fields but inside the key `items` array which has a list of dicts.
-- **Returns:** A `response` str of the generated suggestion of 1 or 2 outfits to combine `new_item` (dict) with other items from the user's existing `wardrobe` (dict) which are all pieces in the outfit areexplicitly mentioned. 
+- **Returns:** A `response` str of the generated suggestion of 1 or 2 outfits to combine `new_item` (dict) with other items from the user's existing `wardrobe` (dict). All pieces in the outfit from the wardrobe are explicitly mentioned. 
 - **When it has nothing:** Returns a generated suggestion str, like a personal fashion stylist giving helpful and clear suggestions of at least 2 outfits, otherwise, if the parameters are empty then errors that list is empty and needs to be filled with content from `search_listings`. If generated suggestion fails then returns str of generic advice in `agent.py`'s `session["outfit_suggestion"]` for the `new_item` styling to be paired with neutral basics and complementary layers. 
 
 ### `create_fit_card`
@@ -182,10 +182,36 @@ Just scored these Vintage Levi's 501 Jeans in a sick medium wash on depop for on
 - *What came back:* It provided edge cases and a perspective on testing indicating how there can be errors that happens such as false positives, LLM hallucinations, and empty matches in the `search_listings`, sessions getting modified after being recieved by other tools, and more. It gave me session["error"] example that helped me write errors for empty search results.
 - *What I changed:* As a result I added a check to ensure the right instance is being passed, and the item searches the correct field such as the `listing` field since it has the metadata of the item inside. I asserted the objects identity as well to ensure the fields don't change after being passed to the session before being sent to the next tool `suggest_outfit`.
 
+**Moment 3:**
+
+- *What I asked for:* I asked Gemini to help me debug my errors in `parse_query` with MCP through a prompt by prompt process.
+- *What came back:* It asked me to check the validations that can fail due to missing keywords like `under`, `in`, `size 7` and etc.
+- *What I changed:* I already had the keywords but checked each one the model recommended to fully explore what the issue was. The AI model suggested the None type being compared to int should be different and I noticed I got the error since I changed the else from setting max_price from 0 to None. Afterwards I wanted None to still be there so I change the condition from max_price >= 0 to max_price is not None instead.
+
+**Moment 4:**
+
+- *What I asked for:* I asked Gemini to explain why order matters when going through `search_listings` filter, score, sort, and truncate.
+- *What came back:* It explained that it prevents the scope from scoring every item in the listing and ensured only the best items were shown.
+- *What I changed:* I ended up following the advice making `search_listings` filter first before scoring the filtered list. Then the scored list was sorted and finally returning the best ten scores.
+
+# Unit 4
+
 <!-- ═══════════════════════ UNIT 4 — THE TEST ═══════════════════════
 
      Don't fill these in during unit 3.
      ═══════════════════════════════════════════════════════════════════ -->
+## Required Features
+- [x] One tool moved onto MCP. Pick one of your three. Your agent calls it through MCP from then on. The other two stay as they are.
+- [x] Every failure mode triggered on purpose. Three of them, listed in Milestone 2. Each one gets a handler that tells the user what broke and what to try.
+- [x] A trace of one full run. Every tool call in order, with what went in and what came back.
+- [x] Five tries per criterion. One run isn't a test. Two of your tools call a model, so the same input can give different answers. Your criteria name a target out of five, so five tries is what it takes to score one.
+- [x] A verdict and a diagnosis for each of your five criteria. Met or missed against the previous unit's target, and for every miss, which tool and which step. "It got it wrong" isn't a diagnosis.
+- [x] One improvement, made and measured. Change one thing, run the test again, put both results side by side.
+  - [x] Improved query parse regex
+## Stretch Features
+**Unit 4**
+- [x] A second improvement
+  - [x] Improved `tools.py::search_listings` pipeline by fixing the ordering of steps. Performed filter, score, sort, and truncate in order to ensure tool properly returns the correct results.
 
 ---
 
@@ -202,17 +228,247 @@ Just scored these Vintage Levi's 501 Jeans in a sick medium wash on depop for on
 
 | Criterion | Target | Try 1 | Try 2 | Try 3 | Try 4 | Try 5 | Verdict |
 |---|---|---|---|---|---|---|---|
-| 1.  |  |  |  |  |  |  |  |
-| 2.  |  |  |  |  |  |  |  |
-| 3.  |  |  |  |  |  |  |  |
-| 4.  |  |  |  |  |  |  |  |
-| 5.  |  |  |  |  |  |  |  |
+| 1. matching query completes | 4 of 5 | PASS | PASS | PASS | PASS | PASS | MET (5/5) |
+| 2. impossible query stops early | 5 of 5 | PASS | PASS | PASS | PASS | PASS | MET (5/5) |
+| empty wardrobe _(diagnostic — not one of your five)_ | None | PASS | FAIL | PASS | PASS |  PASS | (4/5) |
+| 3. tool equals session metadata check | 3 of 5 | PASS | PASS | PASS | PASS | PASS | MET (5/5) |
+| 4. unqiue fit card caption | 3 of 5 | FAIL | FAIL | FAIL | FAIL | FAIL | MISSED (0/5) |
+| 5. mention wardrobe clothes in outfit | 5 of 5 | FAIL | FAIL | FAIL | FAIL | FAIL | MISSED (0/5) |
 
-**Real output from one try**, pasted as text, naming the file and function
-that produced it:
+**Real output from one try**, pasted as text, naming the file and function that produced it. Has real ouput for each criterion from one try:
+
+file: `run_2026-10-11_1644_before.md` produced by: `app.py::run_agent`
+
+### matching query completes
+
+- Query: `vintage graphic tee under $30`
+- Wardrobe: example
+
+**Try 1**
+
+- stopped early: no
+- selected_item: Y2K Baby Tee — Butterfly Print ($18.0, depop)
+- search_results: 10
+
+Outfit suggestion:
 
 ```
+**Outfit 1: Y2K Streetwear**
+Pair your new Y2K Baby Tee (New Item) with the Baggy straight-leg jeans, dark wash (lst_019), layered under the Black cropped zip hoodie (lst_023). Finish the look with the Chunky white sneakers (lst_025) and Black crossbody bag (lst_028).
 
+**Outfit 2: Casual Grunge**
+Combine the Y2K Baby Tee (New Item) with the Wide-leg khaki trousers (lst_020) secured by the Brown leather belt (lst_027). Throw on the Vintage black denim jacket (lst_024) and step into the Black combat boots (lst_026) to complete the vibe.
+```
+
+Fit card:
+
+```
+Scored this Y2K Baby Tee — Butterfly Print on depop for just $18.0 in pristine condition. 🦋 I'm styling it with baggy jeans and a zip hoodie for the ultimate Y2K streetwear fit. Such a good vintage graphic find!
+```
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 10 items
+[3] select_item
+      in:  dict with keys: results_count
+      out: Y2K Baby Tee — Butterfly Print ($18.0, S/M, depop)
+[4] suggest_outfit
+      in:  dict with keys: item_id
+      out: **Outfit 1: Y2K Streetwear** Pair your new Y2K Bab...
+[5] create_fit_card
+      in:  dict with keys: item_id
+      out: Scored this Y2K Baby Tee — Butterfly Print on depo...
+```
+
+### impossible query stops early
+
+- Query: `designer ballgown size XXS under $5`
+- Wardrobe: example
+
+**Try 1**
+
+- stopped early: yes — No items matched your search for 'designer ballgown' in size XXS under $5.00. Try loosening your price cap, broadening your search terms, or checking for other sizes.
+- selected_item: (none)
+- search_results: 0
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 0 items
+```
+
+### empty wardrobe
+
+- Query: `denim jacket under $50`
+- Wardrobe: empty
+
+**Try 1**
+
+- stopped early: no
+- selected_item: Denim Jacket — Light Wash, Cropped ($42.0, poshmark)
+- search_results: 10
+
+Outfit suggestion:
+
+```
+Pair this light wash cropped denim jacket (w_001) with high-waisted black wide-leg trousers (non-wardrobe) and a fitted white crop top (non-wardrobe) for an effortless streetwear contrast. Finish with chunky retro sneakers (non-wardrobe) and a minimalist black shoulder bag (non-wardrobe). 
+
+Alternatively, layer the jacket (w_001) over a floral midi slip dress (non-wardrobe) to lean into a vintage, textured aesthetic. Complete this look with strappy leather sandals (non-wardrobe) and delicate silver hoop earrings (non-wardrobe).
+```
+
+Fit card:
+
+```
+Just scored this vintage Denim Jacket — Light Wash, Cropped for $42.0 on Poshmark! Throw it on with high-waisted black wide-leg trousers and a fitted white crop top for the ultimate streetwear contrast. 🤌✨
+```
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 10 items
+[3] select_item
+      in:  dict with keys: results_count
+      out: Denim Jacket — Light Wash, Cropped ($42.0, S, poshmark)
+[4] suggest_outfit
+      in:  dict with keys: item_id
+      out: Pair this light wash cropped denim jacket (w_001) ...
+[5] create_fit_card
+      in:  dict with keys: item_id
+      out: Just scored this vintage Denim Jacket — Light Wash...
+```
+
+### tool equals session metadata check
+
+- Query: `white polo golf shirt under $20`
+- Wardrobe: example
+
+**Try 1**
+
+- stopped early: no
+- selected_item: Vintage Polo Shirt — Forest Green ($18.0, thredUp)
+- search_results: 10
+
+Outfit suggestion:
+
+```
+**Outfit 1: Streetwear Prep**
+Pair the Vintage Polo Shirt (NEW ITEM) with the baggy straight-leg jeans (lst_019), brown leather belt (lst_027), and chunky white sneakers (lst_025). Layer the vintage black denim jacket (lst_024) on top for a sharp, textured contrast. 
+
+**Outfit 2: Minimal Earth Tones**
+Tuck the Vintage Polo Shirt (NEW ITEM) into the wide-leg khaki trousers (lst_020) secured with the brown leather belt (lst_027), and finish with the black combat boots (lst_026) and black crossbody bag (lst_028) for an effortless, grounded look.
+```
+
+Fit card:
+
+```
+Just snagged this Vintage Polo Shirt in forest green for only $18.0 on thredUp and the preppy earth-tone vibe is unmatched. 
+
+Throw it on with some baggy denim and a black jacket for an easy streetwear look, or tuck it into wide-leg trousers with chunky boots. 🌿✨
+```
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 10 items
+[3] select_item
+      in:  dict with keys: results_count
+      out: Vintage Polo Shirt — Forest Green ($18.0, M, thredUp)
+[4] suggest_outfit
+      in:  dict with keys: item_id
+      out: **Outfit 1: Streetwear Prep** Pair the Vintage Pol...
+[5] create_fit_card
+      in:  dict with keys: item_id
+      out: Just snagged this Vintage Polo Shirt in forest gre...
+```
+
+### unqiue fit card caption
+
+- Query: `90s track jacket in size M`
+- Wardrobe: example
+
+**Try 1**
+
+- stopped early: yes — No items matched your search for '90s track jacket in' in size M. Try loosening your price cap, broadening your search terms, or checking for other sizes.
+- selected_item: (none)
+- search_results: 0
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 0 items
+```
+
+### mention wardrobe clothes in outfit
+
+- Query: `silk slip dress in midi length under $40`
+- Wardrobe: example
+
+**Try 1**
+
+- stopped early: no
+- selected_item: 90s Silk Slip Dress — Floral, Midi Length ($30.0, depop)
+- search_results: 10
+
+Outfit suggestion:
+
+```
+**Outfit 1: 90s Grunge**
+Layer the new 90s Floral Slip Dress (new item) over the White ribbed tank top (w_003), and pair with the Black combat boots (w_008) and Vintage black denim jacket (w_006). Complete the look using the Black crossbody bag (w_010).
+
+**Outfit 2: Streetwear Contrast**
+Throw the Oversized grey crewneck sweatshirt (w_004) directly over the 90s Floral Slip Dress (new item) to wear it as a skirt, and finish with the Chunky white sneakers (w_007) and Black crossbody bag (w_010).
+```
+
+Fit card:
+
+```
+Just snagged this 90s Silk Slip Dress — Floral, Midi Length on depop for literally $30.0 and I'm obsessed. Style it 90s grunge over a ribbed tank with combat boots, or throw an oversized crewneck right over it to wear it as a skirt. 🌱✨
+```
+
+Trace:
+
+```
+[1] parse_query
+      in:  dict with keys: query
+      out: dict with keys: description, size, max_price
+[2] search_listings
+      in:  dict with keys: query, size_filter, max_price
+      out: Found 10 items
+[3] select_item
+      in:  dict with keys: results_count
+      out: 90s Silk Slip Dress — Floral, Midi Length ($30.0, M, depop)
+[4] suggest_outfit
+      in:  dict with keys: item_id
+      out: **Outfit 1: 90s Grunge** Layer the new 90s Floral ...
+[5] create_fit_card
+      in:  dict with keys: item_id
+      out: Just snagged this 90s Silk Slip Dress — Floral, Mi...
 ```
 
 ---
@@ -237,19 +493,35 @@ that produced it:
 
 | # | Criterion | Target | Verdict | How I decided |
 |---|---|---|---|---|
-| 1 |  |  |  |  |
-| 2 |  |  |  |  |
-| 3 |  |  |  |  |
-| 4 |  |  |  |  |
-| 5 |  |  |  |  |
+| 1 | matching query completes | 4 of 5 | MET | Each try did not miss the criteria at all. The agent completely goes through all three tools: `search_listings`, `suggest_outfit`, and `create_fit_card` which also matches a listing and returns a outfit card. |
+| 2 | impossible query stops early | 5 of 5 | MET | Each try with the impossible query stops. None give `suggest_outfits` a listing and the agent stops. The `selected_item` is always (none) and `search_results` is 0 in all 5 tries. |
+| 3 | tool equals session metadata check | 3 of 5 | MET | Each try meets the criteria. In `agent.py::run_agent` the agent saves the session metadata before passing and after passing to `suggest_outfits` to compare them which would fail if it didn't equal the same. The `out` also ends up being the same in the trace step for `select_item` and for `suggest_outfit`. |
+| 4 | unqiue fit card caption | 3 of 5 | MISSED | Every try failed the criteria so it didn't meet even the minimum number of passes. This is because the search stopped early due to no items matching search. <br/>**Step failed:** `agent.py::search_listings` tool <br/>**Mechanism it failed in:** inside a helper tool `parse_query`. <br/><br/> It doesn't properly validate strings it can and it cannot find in listings before giving the strings to `search_listings`. The criteria didn't have the chance to be evaluated because it never reached the step for `agent.py::create_fit_card`. |
+| 5 | mention wardrobe clothes in outfit | 5 of 5 | MISSED | Every try failed the criteria so it didn't meet even the minimum number of passes. <br/>**Step failed:** `agent.py::suggest_outfits` tool <br/>**Mechanism it failed in:** inside the AI `prompt` instructions where the response was made and generated. <br/><br/> The criteria failed silently. Wardrobe items need to be explicitly identified which didn't happen for any of these tries. This is strange since in the empty wardrobe disagnostic it indicated which items were not in the wardrobe, opposite of what it was supposed to do. <br/> <br/> Criteria 1 - try 5 and the 5 diagnostic runs (empty wardrobe) and only the 1 of 25 tries in criteria 1 had some form of information about the wardrobe being empty or the clothes coming from the wardrobe. <br/> <br/>This error can come from information or instructions missing from the generated prompt indicating the model can be overloaded and be skipping over instructions.<br/> <br/> Possible solutions may be that `suggest_outfits` may need to lower what it asks the model to do and generate. By asking for only item ids to be generated then returned we reduce the risk of AI hallucinations. By checking what is in the wardrobe ourselves and what to print we can improve the answer to meet the criteria. Additionally, adding more instructions may also add more priority to explicitly mentioning if the items are from the wardrobe but would probably contribute to more AI hallucinations. |
 
 **Diagnoses**
 
+We cannot test a tool if we cannot even get to it. The foundation of this agent is `search_listings`. The way the asked or searched query is handled, split, parsed, and distributed matters before anything else.
 
+If the algorithm and step by step process of finding listings is bad then the AI model cannot hope to be accurate or find a valid listing.
+
+Additionally, having an AI model do all of the work isn't always the correct solution either. In `suggest_outfits` AI model generation should be smaller compared to `create_fit_card`. The AI implementation for the `suggest_outfits` tool increases the risk of hallucination. Having minimal AI usage and more code solutions allows the tool to produce accurate results.
+
+Items the listings definitely don't have are allowed through `search_listings` instead of failing properly. Not only does the query not filter well it also does not fail properly.
 
 ---
 
 ## Loop Trace
+[ **For each loop trace below will not have trace steps unless it is required since there is a unintended bug.** ]
+
+In `trace.py::step` "**flush=True**" which by default is a unintended bug which prints `trace.step` even when the `--trace` argument is not true. 
+
+```print(line, flush=True)``` needs to be in a conditional to not print traces by default.
+```python
+if ENABLED:
+     print(line, flush=True)
+```
+
 
 <!-- One full run, printed step by step, with the MCP call visible in it.
 
@@ -261,24 +533,85 @@ that produced it:
      the same length, your branch isn't working — and this is the fastest way
      anyone will ever find that out. -->
 
-**Happy path**
+**Happy path** Sucessful query and result
+
+✅ A result that works
+
+```zsh
+python app.py ask 'vintage tee'
+  Found:    Vintage Band Tee — Faded Grey — $19.0 on depop
+
+  Outfit:   **Outfit 1: Ultimate Grunge**
+Pair your new Vintage Band Tee (new item) with the baggy dark wash straight-leg jeans (lst_01, bottoms), black combat boots (lst_08, shoes), and layer the vintageblack denim jacket (lst_06, outerwear) on top. Complete the look with the black crossbody bag (lst_10, accessories). 
+
+**Outfit 2: Streetwear Contrast**
+Tuck your new Vintage Band Tee (new item) into the wide-leg khaki trousers (lst_02, bottoms) cinched with the brown leather belt (lst_09, accessories), and finishwith chunky white sneakers (lst_07, shoes) and the black cropped zip hoodie (lst_05, tops) worn unzipped.
+
+  Fit card: Just scored this Vintage Band Tee for only $19.0 on depop and the fade is seriously unmatched. Throw it on with baggy dark wash jeans and chunky combat boots for the ultimate grunge fit. 🤘✨
+
+2 model calls this session, 905 prompt + 210 output tokens
+```
+
+**Empty search.** Failed silently. Should've returned an empty list showing no matches for real lightsaber 
+
+❌ Query something my data cannot possibly have.
+
+```zsh
+py app.py ask 'real lightsaber under $30'
+  Outfit:   **Outfit 1: 90s Streetwear**
+Pair the new bucket hat (plaid side) with the white ribbed tank top (w_003), baggy straight-leg jeans (w_001), vintage black denim jacket (w_006), and chunky white sneakers (w_007). Add the black crossbody bag (w_010) to finish the look.
+      
+**Outfit 2: Casual Earth Tones**
+Wear the new bucket hat (solid tan side) over the oversized grey crewneck sweatshirt (w_004) tucked into the wide-leg khaki trousers (w_002), secured with the brown leather belt (w_009). Ground the fit with the black combat boots (w_008).
+
+  Fit card: Found this 90s streetwear gem on thredUp for just $14.0! I'm totally obsessed with the Bucket Hat — Reversible, Brown Plaid for finishing off baggy denim fits. 🤎
+
+2 model calls this session, 906 prompt + 211 output tokens
 
 ```
 
+**Empty wardrobe.** Failed sucessfully. 
+
+✅ It should return advice, not a crash and not an empty string
+
+```zsh
+py app.py ask '...' --empty-wardrobe
+(running with an empty wardrobe)
+
+  No items matched your search for '...'. Try loosening your price cap, broadening your search terms, or checking for other sizes.
+
+0 model calls this session
 ```
 
-**Empty search**
+**Model unavailable** Failed successfully
+
+✅ The agent should say the model couldn't be reached — not hang, and not show a raw stack trace. 
 
 ```
+py app.py ask 'grey white beanie under $30'
+  Model service unavailable: The model rejected your API key. Check GEMINI_API_KEY in your .env file, or create a fresh key at aistudio.google.com.
 
+1 model calls this session
 ```
 
-**On the MCP move:** <!-- what changed in your code, and whether anything
+**On the MCP move:** 
+The rewire for `search_listings` to `mcp_server.py` worked and went through. There were problems with print lines though if tools.py printed anything but after removing them and it was resolved after ensuring there were no string buffers lingering inside the stream because of either `agent.py` and `tools.py`. The error was caused by `parse_query::agent.py` which did not have good regular expressions and did not have conditional checks on whether the group() function would work in the code. Additionally, `mcp_server.py` got handlers
+```
+MCPError: Couldn't call 'search_listings' over MCP: unhandled errors in a TaskGroup (1 sub-exception)
+
+Check that mcp_server.py runs on its own first:
+
+    python mcp_server.py
+
+If it exits immediately with an error, fix that before coming back here. 
+```
+
+After I changed to the MCP call instead of the tool the code began to show different errors with MCP labels. After I made changes and ran `py run_eval.py --label after` the project didn't cause issues. It is a little harder to debug when MCP prints a trace since it doesn't show the log of which line or function caused an error in the code. Other than that there wasn't many MCP bugs other than print statements that were messing up what it display in the stream. It is hard to replicate it though right now.
+
+<!-- what changed in your code, and whether anything
 behaved differently afterwards. If the rewire didn't work, say exactly where it
 broke — the error text and the last thing that worked. That earns the point in
 full. -->
-
-
 
 ---
 
@@ -290,21 +623,33 @@ full. -->
      `python run_eval.py --label after` -->
 
 **What I changed:**
+I changed `agent.py::parse_query` in the price_match else condition to return None instead of 0 so that the query does not return empty list by mistake. I also added some extra regular expression formulas to increase the scope of queries it answers.
 
-**Which failure it was meant to fix:**
+**Which failure it was meant to fix:** I intended for this to fix criteria 1 translating to other queries and criterias. Some runs were ending too early and didn't finish through to the final tool.
 
 ### Run Log — After
 
 | Criterion | Target | Try 1 | Try 2 | Try 3 | Try 4 | Try 5 | Verdict |
 |---|---|---|---|---|---|---|---|
-| 1.  |  |  |  |  |  |  |  |
-| 2.  |  |  |  |  |  |  |  |
-| 3.  |  |  |  |  |  |  |  |
-| 4.  |  |  |  |  |  |  |  |
-| 5.  |  |  |  |  |  |  |  |
+| 1. matching query completes | 4 of 5 | PASS | FAIL | PASS | PASS | FAIL | MISSED (3/5) |
+| 2. impossible query stops early | 5 of 5 | PASS | PASS | PASS |  PASS | PASS | MET (5/5) |
+| empty wardrobe _(diagnostic — not one of your five)_ | None | PASS | PASS | FAIL | FAIL | FAIL | (2/5) |
+| 3. tool equals session metadata check | 3 of 5 | PASS | PASS | PASS | PASS | FAIL | MET (4/5) |
+| 4. unique fit card caption | 3 of 5 | PASS | PASS | FAIL | FAIL | PASS | MET (3/5) |
+| 5. mention wardrobe clothes in outfit | 5 of 5 | FAIL | FAIL | FAIL | FAIL | FAIL | MISSED (0/5) |
 
 **Did it help, and how do I know:**
+The regular expressions and `price_match` in `agent.py` not being zero helped for criteria 4 which had no price provided in the query `90s track jacket in size M` making the query fail and return an empty list.
 
+**I know it helped** since criteria 4 entirely missed in the before log the last time.
+
+It did seem to make things worse in criteria 1 missing two runs, empty wardrobe having one less PASS, criteria 3 missed 1 run, and criteria 5 still missed all runs. 
+
+However, these missed runs were due to Gemini having code 503 temporary increased spikes in demand or a 500 internal error. 
+
+The empty wardrobe has one less PASS due to AI hallucination but the other 2 were because of code 503 meaning some misses might not be the fault of the system.
+
+Only criteria 5 did not have any temporary error codes still failing. This is consistent with before since I haven't added a fix for it yet since adding a full solution for using less AI to generate suggested outfits would take longer to do.
 <!-- If it made things worse, say that. Honestly reported, that earns full
      credit and is more interesting than one that worked. -->
 
@@ -313,6 +658,11 @@ full. -->
 ---
 
 ## What's Still Broken
+Therefore, `suggest_outfits` explicitly mentioning wardrobes in criteria 5 `tools.py` is still broken. It only sort of works for empty wardrobe and very rarely works for non empty wardrobes. This would also fix empty wardrobe criteria as well preventing AI hallucinations by ensuring local code will update.
+
+**Criteria 1:** What I'd do is simply re-run `run_eval.py` at a better time so Gemini doesn't hit any limits. Criteria 1 failed because it had to stop waiting for a response, otherwise, it would completely run through all three tools especially when given the same query.
+
+**Criteria 5:** What I'd do is create a different `suggest_outfits` implementation of the AI model. I'd handle strings to display what items are in the wardrobe or not and determine whether the item chosen by the AI model is in the list. This tool doesn't need more variance in comparison to `create_fit_card`.
 
 <!-- For each criterion still missed: what you'd do, and why you stopped where
      you did. "I ran out of time" is fine if it's true. Pretending nothing is
@@ -357,138 +707,3 @@ full. -->
 ---
 
 📖 **How to run this project: [RUNNING.md](RUNNING.md)**
-
-<!-- ═══════════════════════ UNIT 9 — CAPSTONE ═══════════════════════ -->
-
-## What This Extends
-
-This extends the existing **FitFindr clothing-search and outfit-recommendation
-agent** built in the earlier units. The new work is an HTTP adapter in
-`serve.py`: `GET /health` for host health checks and `POST /ask` to run the
-same `agent.py::run_agent` used by the CLI. It also adds structured per-request
-logging and a repeatable service check in `test_unit9.py`. The search tools,
-agent loop, dataset, and model provider are not replaced.
-
-## The Shape
-
-This is **Shape A: one synchronous Flask service around the existing agent**.
-The adapter passes a validated query to the existing agent and serializes its
-session as JSON. The service handles one agent request at a time because MCP
-tool calls use `asyncio.run()` and the model client has process-wide pacing
-state.
-
-**Out of scope:** a new frontend, user accounts/authentication, a distributed
-queue or concurrent agent workers, a new model provider, and an external
-deployment. These would add infrastructure beyond the single-user capstone;
-the runnable local service is the deliverable here.
-
-## Running It
-
-Use Python **3.11, 3.12, or 3.13**. From the repository root:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate              # Windows: .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-cp .env.example .env                   # set GEMINI_API_KEY for /ask
-python serve.py
-```
-
-In another terminal, `GET http://localhost:5500/health` checks the process.
-`POST /ask` accepts JSON such as `{"query":"vintage graphic tee under $30"}`.
-The host can choose its port through `PORT`; its command is `gunicorn serve:app`.
-The dependency list is in [requirements.txt](requirements.txt); there are no
-downloaded model files or weights. Full setup and Windows commands are in
-[RUNNING.md](RUNNING.md). The checked-in local run record comes from
-`.venv/bin/python test_unit9.py`; its agent success/failure cases are stubbed
-so they run without an API key. No external hosting URL is claimed.
-The live `curl` smoke record is [results/unit9-server-smoke.md](results/unit9-server-smoke.md).
-The server returned a session JSON response with HTTP 200; it selected `lst_002`
-but reported the missing/rejected model credential in `session["error"]`.
-Thus the curl and HTTP adapter work, but a successful model-generated outfit
-still requires a valid `GEMINI_API_KEY`.
-
-## Instrumentation
-
-`serve.py::log_request` emits one JSON line per HTTP response to stderr. Each
-line has a UTC timestamp, method, path, input summary, output status/fields,
-and measured `duration_ms`; error responses include the error text. Full
-wardrobes and model responses are not logged. The committed
-[Unit 9 run record](results/unit9-run.md) includes the three trials per
-criterion and 15 actual structured lines. `test_unit9.py` checks the health,
-invalid-input, successful-forwarding, logging, and logged-error paths.
-
-## What It Costs
-
-The test-client run measures adapter duration with `time.perf_counter()` in
-`serve.py::log_request`, from Flask request entry to response construction.
-Its three no-model health trials measured 0.027, 0.024, and 0.026 ms
-(0.026 ms mean); 100 such checks/day correspond to 2.6 ms of measured handler
-time. Those requests make **zero model API calls**, so measured model charge
-is $0.00: **100 health checks/day × $0.00 = $0.00/day**.
-This is not the price of 100 recommendation requests. I had no valid
-`GEMINI_API_KEY` during these checks, so a real `/ask` recommendation, billed
-tokens, and deployed-host cost were not measured; I won't infer them from test
-doubles.
-
-## How I Used AI
-
-For this unit, I asked an AI assistant to check the HTTP extension against the
-capstone rubric. It pointed out that the existing server had no timing or
-structured request log, and that its startup docs disagreed with the edited
-default port. I added JSON request logging, aligned the local run instructions,
-and used a model-free test client so error paths could be repeated without
-inventing model output. I reviewed the changes and recorded that the mocked
-trials do not establish live Gemini behavior or a deployed URL.
-
-## Run Log — Before
-
-The criteria were committed in `336eee8` before this run record. The previous
-`serve.py` explicitly had no structured logging or timing; I did not claim a
-baseline run for the newly written criteria. The model was not configured, so
-no pre-change Gemini trials were possible. This is a limitation of the
-comparison, not a result presented as measured evidence.
-
-## Run Log — After
-
-The complete criteria set was exercised three times each using
-`.venv/bin/python test_unit9.py`. Verdicts and literal responses/log output are
-in [results/unit9-run.md](results/unit9-run.md), produced by
-`test_unit9.py::main`. These are HTTP adapter trials with the agent stubbed on
-the success and failure cases, not end-to-end model trials. The actual
-server-process curl responses and their request logs are also preserved in
-[results/unit9-server-smoke.md](results/unit9-server-smoke.md).
-
-## Verdicts and Diagnoses
-
-All five criteria met their stated 3/3 targets in the model-free HTTP checks.
-There were no misses to diagnose in these runs. The most permissive target is
-the 3/3 successful-forwarding check: a stub proves adapter behavior, not
-recommendation quality. With a configured model and time for a genuine
-end-to-end evaluation, I would tighten that to 4/5 successful completed
-recommendations and assess the model output separately.
-
-## The Improvement
-
-**Change:** Added JSON access logs with duration and response outcome, and
-rejected non-string/blank query values with HTTP 400.
-
-**Diagnosis:** Before this change, the HTTP adapter had no request timing or
-structured outcome record, so a failed host request could not be distinguished
-from an absent request in the logs. The run record confirms the new error path
-returns HTTP 500 and logs the exception. The after-run passes all five
-criteria; a comparable measured before-run was not captured, so I cannot claim
-a quantified latency or reliability improvement. Logging adds a small local
-serialization cost visible in the measured request duration; model latency is
-not represented by these checks.
-
-## What's Still Broken
-
-The local run does not exercise Gemini, real MCP subprocess failures under a
-host, or sustained concurrent traffic. I would run the full recommendation
-scenarios with a private API key and compare real model output next. I stopped
-before doing that because this environment has no configured API key and no
-external hosting credentials. I also did not deploy, so there is no public URL.
-**First with more time:** run a small, logged end-to-end set against Gemini;
-that would validate both the existing agent and real request cost before
-spending time on deployment or load testing.

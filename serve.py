@@ -27,9 +27,9 @@ web server has to be. The reason is worth reading before you deploy: see the
 note above `_one_at_a_time` below — it also decides which gunicorn worker you
 can use.
 
-Each HTTP response writes one JSON log entry to stderr with the request,
-response outcome, UTC timestamp, and elapsed time. The request payload is
-summarized rather than logging the wardrobe or full agent response.
+Each HTTP response is recorded through `audit.py` in `audit.jsonl` and written
+to stderr with its request summary, response outcome, timestamp, and duration.
+The full wardrobe and agent response are not logged.
 """
 
 import json
@@ -38,11 +38,11 @@ import os
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 
 # config first, and before anything that talks to the model: it loads your .env
 # and fixes the Windows console encoding for every module that imports it.
 import config  # noqa: F401
+import audit
 
 from flask import Flask, g, jsonify, request
 
@@ -79,14 +79,15 @@ def log_request(response):
         if body.get("error"):
             output["error"] = body["error"]
 
-    entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-        "method": request.method,
-        "path": request.path,
-        "input": getattr(g, "request_input", {}),
-        "output": output,
-        "duration_ms": round((time.perf_counter() - g.request_started) * 1000, 3),
-    }
+    duration_ms = round((time.perf_counter() - g.request_started) * 1000, 3)
+    entry = audit.log_http_request(
+        method=request.method,
+        path=request.path,
+        input_data=getattr(g, "request_input", {}),
+        output_data=output,
+        status_code=response.status_code,
+        duration_ms=duration_ms,
+    )
     app.logger.log(
         logging.ERROR if response.status_code >= 500 else logging.INFO,
         "%s",

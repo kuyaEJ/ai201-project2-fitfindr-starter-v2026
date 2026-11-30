@@ -128,32 +128,17 @@ running, so before you can deploy this you need something that stays up.
 On your machine:
 
 ```bash
-python --version   # use Python 3.11, 3.12, or 3.13
-python -m venv .venv
-source .venv/bin/activate              # Windows: .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 python serve.py
 curl -X POST http://localhost:5500/ask \
   -H 'Content-Type: application/json' \
   -d '{"query": "vintage graphic tee under $30"}'
 ```
 
-The local server listens on port 5500 by default; set `PORT` to override it.
-`GET http://localhost:5500/health` checks that the process is awake. The
-`/ask` route calls the existing Gemini-backed agent, so it needs `GEMINI_API_KEY`
-in a local `.env` file (create it from `.env.example`) or the host environment.
-There are no model-weight files to download. The `google-genai` package is the
-model client; `flask` serves the HTTP routes and `gunicorn` runs the host
-process. The first request can take longer while the model responds.
-
-On a host, install `requirements.txt`, configure `GEMINI_API_KEY`, and use:
+On a host, the start command is:
 
 ```bash
 gunicorn serve:app
 ```
-
-The host must supply its listening port through `PORT`; Gunicorn reads it
-automatically. Use its assigned HTTPS URL for `/health` and `POST /ask`.
 
 | Thing | What it means |
 |---|---|
@@ -164,10 +149,11 @@ automatically. Use its assigned HTTPS URL for `/health` and `POST /ask`.
 | `gunicorn serve:app`, exactly | Not `-k gevent`, not `-k eventlet`, not wrapped for uvicorn. `mcp_client.call_tool` uses `asyncio.run()`, which won't start inside a running event loop, so an async worker breaks **every** MCP call — and only once you've deployed it |
 | The first request is slow | The free tier puts your app to sleep after about fifteen minutes of nothing. The next request wakes it up and waits for it — around a minute. Not a bug, and worth knowing before you demo it |
 
-Each request writes a JSON log line to stderr. It includes a UTC timestamp,
-HTTP method and path, a query/wardrobe-size input summary, response status and
-error (when present), and elapsed milliseconds. It intentionally does not log
-the full wardrobe or model response.
+Each HTTP request is recorded by `audit.py` in the repository-root
+`audit.jsonl`. The agent also records each invoked fit tool, including
+`search_listings` over MCP, with a timestamp, status, duration, and concise
+input/output details. Full wardrobe and generated text are not written.
+Use `tail -f audit.jsonl` to watch records arrive.
 
 ---
 
@@ -182,6 +168,7 @@ the full wardrobe or model response.
 | `trace.py` | The trace helper, and the loop's stop condition |
 | `app.py` | The command line |
 | `serve.py` | The same agent over HTTP, for deploying — **unit 9** |
+| `audit.py` | Append-only JSONL records for HTTP requests and fit-tool calls |
 | `mcp_server.py` | Your MCP server — **unit 4, you register the tool** |
 | `mcp_client.py` | Calling an MCP tool from your agent. Given to you |
 | `scenarios.py` | What your test runs. **You fill this in** |
